@@ -12,6 +12,8 @@ export interface PersonalDeps {
   stravaFor?: (userId: string) => StravaClient;
   stravaAthleteId?: (userId: string) => Promise<string>;
   stravaConnectUrl?: string;
+  /** Speak text on the owner's Alexa (Voice Monkey speaker), when the sleep coach is configured. */
+  announce?: (text: string) => Promise<void>;
 }
 
 function ok(data: unknown) {
@@ -22,11 +24,12 @@ function err(text: string) {
 }
 
 export function makePersonalHandlers(deps: PersonalDeps) {
-  const guard = (service: "Hevy" | "Strava", fn: (args: any, userId: string) => Promise<unknown>) =>
+  const guard = (service: "Hevy" | "Strava" | "Alexa", fn: (args: any, userId: string) => Promise<unknown>) =>
     async (args: any, ctx: { userId: string }) => {
       try {
         if (!(await deps.isOwner(ctx.userId))) return err(`${service} tools are only available to this server's owner.`);
         if (service === "Hevy" && !deps.hevy) return err("Hevy isn't configured — set HEVY_API_KEY on the server.");
+        if (service === "Alexa" && !deps.announce) return err("Alexa isn't configured — set VOICE_MONKEY_TOKEN and VOICE_MONKEY_SPEAKER on the server.");
         if (service === "Strava" && !deps.stravaFor) return err("Strava isn't configured — set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET on the server.");
         return ok(await fn(args, ctx.userId));
       } catch (e) {
@@ -64,6 +67,10 @@ export function makePersonalHandlers(deps: PersonalDeps) {
       const res = await deps.hevy!.updateRoutine(a.routine_id, { title: a.title, notes: a.notes, exercises: a.exercises });
       const r = Array.isArray(res?.routine) ? res.routine[0] : res?.routine ?? res;
       return { updated: true, id: r?.id ?? a.routine_id, title: r?.title, exercises: (r?.exercises ?? []).length };
+    }),
+    alexa_announce: guard("Alexa", async (a) => {
+      await deps.announce!(String(a.text));
+      return { announced: true };
     }),
     hevy_search_exercises: guard("Hevy", async (a) => ({ matches: (await deps.hevy!.searchExerciseTemplates(a.query)).slice(0, 25) })),
     hevy_get_exercise_history: guard("Hevy", async (a) =>
@@ -114,6 +121,9 @@ export function registerPersonalTools(server: McpServer, deps: PersonalDeps, use
         })).optional(),
       })).min(1),
     });
+  reg("alexa_announce",
+    "Speak a short message out loud on the owner's Alexa (Echo) right now, via Voice Monkey. Plain spoken English, no markdown or emoji; keep it under about 60 words.",
+    { text: z.string().min(1).max(600) });
   reg("hevy_search_exercises", "Find Hevy exercise templates by name (returns ids for hevy_get_exercise_history).", { query: z.string().min(2) });
   reg("hevy_get_exercise_history", "Every logged set of one exercise over time (weights, reps) - use for progress and heaviest-lift questions.",
     { exercise_template_id: z.string(), start_date: isoDate.optional(), end_date: isoDate.optional() });

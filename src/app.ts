@@ -19,6 +19,7 @@ import { StravaTokenStore } from "./strava/token-store.js";
 import { refreshStravaTokens } from "./strava/oauth.js";
 import { createStravaRouter } from "./strava/routes.js";
 import type { PersonalDeps } from "./mcp/personal-tools.js";
+import { VoiceMonkey } from "./sleep-coach/voice-monkey.js";
 import { createSleepCoach, createSleepCoachRouter, createWhoopWebhookHandler } from "./sleep-coach/routes.js";
 
 export function createApp(config: AppConfig): express.Express {
@@ -69,6 +70,9 @@ export function createApp(config: AppConfig): express.Express {
   if (config.sleepCoach) {
     const handle = createSleepCoach(config.sleepCoach, db, tokenStore, personal.hevy);
     app.locals.sleepCoach = handle.coach;
+    const voice = new VoiceMonkey(config.sleepCoach.voiceMonkeyToken);
+    const speaker = config.sleepCoach.devices.speaker;
+    personal.announce = (text) => voice.announce(speaker, text);
     app.post("/sleep-coach/whoop-webhook", createWhoopWebhookHandler(handle, config.whoopClientSecret));
     app.use("/sleep-coach", createSleepCoachRouter(handle.coach, config.sleepCoach.secret, config.sleepCoach.timezone));
   }
